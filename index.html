@@ -200,7 +200,7 @@ let pushT=null;const dl=true;
 const setSync=t=>$('sync').textContent=t;
 function save(){S.ts=Date.now();try{localStorage.setItem(K,JSON.stringify(S));setSync('محفوظ في الهاتف ✓')}catch(e){setSync('⚠ ما تحفظش! ساحة الهاتف؟')}render()}
 (async()=>{try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}})();
-if('serviceWorker' in navigator)window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})});
+if('serviceWorker' in navigator){let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;if(!document.getElementById('ov').classList.contains('on'))location.reload()});window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{})})}
 function backupJSON(){return JSON.stringify(S)}
 async function shareBackup(msgEl){const name='shoghli-'+today()+'.json',data=backupJSON();
   try{const f=new File([data],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'نسخة شغلي '+today(),text:'نسخة احتياطية من شغلي ومحفظتي'});S.set.lastBackup=Date.now();save();if(msgEl)msgEl.textContent='تبعتت ✓';return}}catch(e){if(e&&e.name==='AbortError')return}
