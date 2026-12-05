@@ -127,7 +127,7 @@ const WT0=[['ملابس','تيشيرت / بلوزة',.25],['ملابس','قمي�
 ['إكسسوارات','نظارة شمسية',.2],['إكسسوارات','ساعة',.3],['إكسسوارات','حزام',.3],['إكسسوارات','عطر 100 مل',.5]].map(([c,n,k])=>({c,n,k}));
 const S={orders:[],cust:[],cards:[],ships:[],agents:[],wt:null,w:{people:[],exp:[],bills:[]},acc:null,set:{...SD},ts:0};
 const WT=()=>Array.isArray(S.wt)&&S.wt.length?S.wt:WT0;
-const ST=[['مطلوبة','#3b82d6'],['في الطريق','#e8a317'],['وصلت','#8a5cd6'],['تسلّمت','#17a06b']];
+const ST=[['في الطريق','#e8a317'],['وصلت','#8a5cd6'],['تسلّمت','#17a06b']];
 const STORES=['شي إن','أمازون','أخرى'];
 const MON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const MODES=[['work','💼 شغلي'],['wal','👛 محفظتي'],['usd','💰 فلوسي']];
@@ -193,7 +193,7 @@ function custLines(id){const r=[];S.orders.forEach(o=>(o.lines||[]).forEach(l=>{
 const monthOrders=m=>S.orders.filter(o=>(o.date||'').slice(0,7)===m);
 
 /* ---------- storage ---------- */
-function load(d){if(!d||typeof d!=='object')return false;S.orders=Array.isArray(d.orders)?d.orders:[];S.cust=Array.isArray(d.cust)?d.cust:[];S.cards=Array.isArray(d.cards)?d.cards:[];S.ships=Array.isArray(d.ships)?d.ships:[];S.agents=Array.isArray(d.agents)?d.agents:[];S.wt=Array.isArray(d.wt)?d.wt:null;S.acc=Array.isArray(d.acc)?d.acc:null;{const w=d.w&&typeof d.w==='object'?d.w:{};S.w={people:Array.isArray(w.people)?w.people:[],exp:Array.isArray(w.exp)?w.exp:[],bills:Array.isArray(w.bills)?w.bills:[]}}
+function load(d){if(!d||typeof d!=='object')return false;S.orders=Array.isArray(d.orders)?d.orders:[];S.cust=Array.isArray(d.cust)?d.cust:[];S.cards=Array.isArray(d.cards)?d.cards:[];S.orders.forEach(o=>{if(o&&o.status==='مطلوبة')o.status='في الطريق'});S.ships=Array.isArray(d.ships)?d.ships:[];S.agents=Array.isArray(d.agents)?d.agents:[];S.wt=Array.isArray(d.wt)?d.wt:null;S.acc=Array.isArray(d.acc)?d.acc:null;{const w=d.w&&typeof d.w==='object'?d.w:{};S.w={people:Array.isArray(w.people)?w.people:[],exp:Array.isArray(w.exp)?w.exp:[],bills:Array.isArray(w.bills)?w.bills:[]}}
   S.set=Object.assign({...SD},d.set&&typeof d.set==='object'?d.set:{});S.ts=num(d.ts);return true}
 try{const r=localStorage.getItem(K);if(r)load(JSON.parse(r))}catch(e){}
 let pushT=null;const dl=true;
@@ -443,7 +443,7 @@ function orderForm(o){const d=o||{date:today(),store:'شي إن',status:ST[0][0]
   if($('cn'))$('cn').addEventListener('input',e=>{const c=S.cust.find(x=>x.name===e.target.value.trim());if(c&&!$('cp').value)$('cp').value=c.phone||''});
   onSave=fd=>{const v={store:fd.get('store'),date:fd.get('date')||today(),email:fd.get('email').trim(),no:fd.get('no').trim(),paid:fd.get('paid').trim(),rate:fd.get('rate').trim(),costL:fd.get('costL').trim(),pcs:fd.get('pcs').trim(),status:fd.get('status'),note:fd.get('note').trim(),mkt:fd.get('mkt').trim()};
     if(!v.paid&&v.costL&&num(v.rate))v.paid=String(num(v.costL)/num(v.rate));
-    if(num(v.rate))S.set.rate=num(v.rate);if(v.status!==ST[0][0]&&v.status!==ST[1][0]&&!(o&&o.arrived))v.arrived=today();
+    if(num(v.rate))S.set.rate=num(v.rate);if(v.status!==ST[0][0]&&!(o&&o.arrived))v.arrived=today();
     let t=o;if(o)Object.assign(o,v);else{t={id:uid(),lines:[],pays:[],...v};S.orders.push(t);
       const nm=(fd.get('cname')||'').trim();if(nm){let c=S.cust.find(x=>x.name===nm);const ph=(fd.get('cphone')||'').trim();if(!c){c={id:uid(),name:nm,phone:ph};S.cust.push(c)}else if(ph)c.phone=ph;
         const cr=fd.get('crate').trim();if(num(cr))S.set.sell=num(cr);const dep=(fd.get('cdep')||'').trim();
@@ -636,7 +636,7 @@ function shipForm(x){const d=x||{date:today(),orders:[],rate:r2(mkt()+num(S.set.
   <label for="nt">ملاحظة</label><input id="nt" name="note" value="${esc(d.note)}">
   <div class="btns"><button class="btn">حفظ</button>${x?`<button type="button" class="btn r" data-a="delS" data-id="${esc(x.id)}">امسح</button>`:''}<button type="button" class="btn s" data-a="close">إلغاء</button></div></form>`);
   onSave=fd=>{const v={src:fd.get('src')||'',date:fd.get('date')||today(),kg:fd.get('kg').trim(),usd:fd.get('usd').trim(),rate:fd.get('rate').trim(),lyd:fd.get('lyd').trim(),note:fd.get('note').trim(),orders:fd.getAll('o')};
-    if(fd.get('arr'))S.orders.forEach(o=>{if(v.orders.includes(o.id)&&(o.status===ST[0][0]||o.status===ST[1][0]||!o.status)){o.status='وصلت';o.arrived=o.arrived||v.date}});
+    if(fd.get('arr'))S.orders.forEach(o=>{if(v.orders.includes(o.id)&&(o.status===ST[0][0]||o.status==='مطلوبة'||!o.status)){o.status='وصلت';o.arrived=o.arrived||v.date}});
     let t=x;if(x)Object.assign(x,v);else{t={id:uid(),...v};S.ships.push(t)}ym=v.date.slice(0,7);save();shipSheet(t.id)}}
 function shipSheet(id){const x=S.ships.find(y=>y.id===id);if(!x)return close();const c=shipCharged(x),k=shipCost(x),os=shipOrders(x);
   const lines=os.flatMap(o=>(o.lines||[]).filter(l=>!l.mine).map(l=>({o,l,v:L(o,l)})));const kgL=lines.reduce((a,y)=>a+num(y.l.kg),0);
