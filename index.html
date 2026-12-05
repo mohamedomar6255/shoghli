@@ -613,7 +613,7 @@ function settingsSheet(){open(`<h3>الإعدادات</h3><form id="f">
   <div class="box"><h4>نسخة احتياطية</h4><p class="note">نزّل نسخة أو انسخها وابعتها لروحك على الجيميل. فيها أكواد البطاقات، فخليها عندك بس.</p>
   <div class="btns"><button class="btn" data-a="share">📤 ابعت نسخة (جيميل…)</button><button class="btn s" data-a="dl">نزّل ملف</button><button class="btn s" data-a="copy">انسخ</button></div><p class="note">آخر نسخة: ${S.set.lastBackup?dLabel(new Date(S.set.lastBackup).toISOString().slice(0,10)):'ما درتش نسخة لين توا'}</p>
   <label for="rf">ترجيع من ملف</label><input id="rf" type="file" accept=".json,application/json,text/plain"><label for="rt">أو الصقها هنا</label><textarea id="rt" rows="3"></textarea>
-  <div class="btns"><button class="btn s" data-a="restore">رجّع النسخة</button></div><p class="note" id="bmsg"></p></div>
+  <div class="btns"><button class="btn" data-a="merge">➕ زيدها على اللي عندي</button><button class="btn s" data-a="restore">بدّل الكل بيها</button></div><p class="note">"زيدها": الحاجات اللي زدتها توا تقعد، والقديمة تتزاد عليها. "بدّل": يمسح اللي عندك ويحط النسخة بلاصته.</p><p class="note" id="bmsg"></p></div>
   <div class="btns"><button class="btn s" data-a="close">سكّر</button></div>`);
   $('rf').addEventListener('change',async e=>{const f=e.target.files[0];if(f)$('rt').value=await f.text()});
   onSave=fd=>{['sell','ship','kg','off','rate','mkt','grace','shipFx'].forEach(k=>{const v=num(fd.get(k));if(v||k==='off'||k==='grace'||k==='shipFx')S.set[k]=v});close();save()}}
@@ -640,6 +640,12 @@ function shipSheet(id){const x=S.ships.find(y=>y.id===id);if(!x)return close();c
   <div class="box"><h4>الزبائن في الشحنة</h4>${lines.length?lines.map(y=>`<button class="row" data-a="editL" data-id="${esc(y.o.id)}" data-l="${esc(y.l.id)}"><span class="grow"><b>${esc(custName(y.l.cust))}</b><small>${num(y.l.kg)?num(y.l.kg)+' كغ':'<span class="neg">الوزن مازال</span>'}${y.l.full?' · دفع كامل':''}</small></span><span class="amt">${y.v.ship?fL(y.v.ship):'—'}<small>شحن</small></span></button>`).join(''):'<p class="note">ما فيش زبائن. اربط طلبيات بالشحنة.</p>'}</div>
   <div class="btns"><button class="btn s" data-a="editS" data-id="${esc(id)}">تعديل</button><button class="btn s" data-a="close">سكّر</button></div>`,()=>shipSheet(id))}
 
+function mergeIn(d){let n=0;const mg=(cur,inc)=>{if(!Array.isArray(inc))return cur;const ids=new Set(cur.map(x=>x&&x.id));inc.forEach(x=>{if(x&&x.id&&!ids.has(x.id)){cur.push(x);n++}});return cur};
+  ['orders','cust','cards','ships','agents'].forEach(k=>{S[k]=mg(S[k]||[],d[k])});
+  if(Array.isArray(d.acc)){const A=ACC();d.acc.forEach(a=>{const c=A.find(x=>x.id===a.id);if(!c){A.push(a);n++}else{const ids=new Set((c.tx||[]).map(t=>JSON.stringify(t)));(a.tx||[]).forEach(t=>{if(!ids.has(JSON.stringify(t))){(c.tx=c.tx||[]).push(t);n++}})}})}
+  if(d.w){['people','exp','bills'].forEach(k=>{S.w[k]=mg(S.w[k]||[],d.w[k])})}
+  if(d.set)Object.keys(d.set).forEach(k=>{if(S.set[k]===undefined||S.set[k]===''||S.set[k]===null)S.set[k]=d.set[k]});
+  if(!S.wt&&Array.isArray(d.wt))S.wt=d.wt;return n}
 function findL(el){const o=S.orders.find(x=>x.id===el.dataset.id);return {o,l:o&&(o.lines||[]).find(y=>y.id===el.dataset.l)}}
 function copy(t,msgEl,ok){navigator.clipboard.writeText(t).then(()=>{if(msgEl)msgEl.textContent=ok}).catch(()=>{if(msgEl)msgEl.textContent='ما قدرش ينسخ، انسخها بيدك.'})}
 function act(a,id,el){
@@ -717,6 +723,7 @@ function act(a,id,el){
   else if(a==='dl')downloadBackup($('bmsg'));
   else if(a==='dl0'){dl.save({filename:'shoghli-'+today()+'.json',data:JSON.stringify(S,null,1)}).then(()=>$('bmsg').textContent='تنزّلت ✓').catch(()=>$('bmsg').textContent='ما تنزلتش، جرّب "انسخ النسخة".')}
   else if(a==='copy'){navigator.clipboard.writeText(JSON.stringify(S)).then(()=>$('bmsg').textContent='تنسخت ✓ الصقها في رسالة جيميل لروحك.').catch(()=>{$('rt').value=JSON.stringify(S);$('rt').select();$('bmsg').textContent='انسخها من المربع فوق.'})}
+  else if(a==='merge'){try{const d=JSON.parse($('rt').value);if(!d||!Array.isArray(d.orders))throw 0;snapshot('اتزادت النسخة');const n=mergeIn(d);close();save();toastMsg('اتزاد: '+n+' حاجة ✓')}catch(e){$('bmsg').textContent='النسخة هذي موش صحيحة.'}}
   else if(a==='restore'){try{const d=JSON.parse($('rt').value);if(!d||!Array.isArray(d.orders))throw 0;snapshot('رجعت النسخة');load(d);close();save()}catch(e){$('bmsg').textContent='النسخة هذي موش صحيحة.'}}
 }
 // (removed mousedown focus trick)
