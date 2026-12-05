@@ -408,8 +408,14 @@ function wBillForm(b){open(`<h3>${b?'تعديل التزام':'التزام شه
 
 /* ---------- sheets ---------- */
 let curSheet=null;
-function open(html,fn){$('sheet').innerHTML=html;$('ov').classList.add('on');curSheet=fn||null}
-function close(){$('ov').classList.remove('on');onSave=null;curSheet=null}
+let sheetPushed=false,ignorePop=0;const navStack=[];
+function open(html,fn){$('sheet').innerHTML=html;const was=$('ov').classList.contains('on');$('ov').classList.add('on');curSheet=fn||null;if(!was&&!sheetPushed){try{history.pushState({sh:1},'');sheetPushed=true}catch(e){}}}
+function realClose(){$('ov').classList.remove('on');onSave=null;curSheet=null}
+function close(){realClose();if(sheetPushed){sheetPushed=false;ignorePop++;try{history.back()}catch(e){ignorePop--}}}
+function navPush(){navStack.push({md,tab});if(navStack.length>30)navStack.shift();try{history.pushState({nv:1},'')}catch(e){}}
+window.addEventListener('popstate',()=>{if(ignorePop>0){ignorePop--;return}
+  if($('ov').classList.contains('on')){sheetPushed=false;realClose();return}
+  const p=navStack.pop();if(p){md=p.md;tab=p.tab;try{localStorage.setItem('shoghli-md',md)}catch(e){}q='';render();scrollTo(0,0)}});
 function again_(){if(curSheet)curSheet()}
 
 function orderForm(o){const d=o||{date:today(),store:'شي إن',status:ST[0][0],rate:S.set.rate};const emails=[...new Set(S.orders.map(x=>x.email).filter(Boolean))].slice(-40);
@@ -649,9 +655,9 @@ function mergeIn(d){let n=0;const mg=(cur,inc)=>{if(!Array.isArray(inc))return c
 function findL(el){const o=S.orders.find(x=>x.id===el.dataset.id);return {o,l:o&&(o.lines||[]).find(y=>y.id===el.dataset.l)}}
 function copy(t,msgEl,ok){navigator.clipboard.writeText(t).then(()=>{if(msgEl)msgEl.textContent=ok}).catch(()=>{if(msgEl)msgEl.textContent='ما قدرش ينسخ، انسخها بيدك.'})}
 function act(a,id,el){
-  if(a==='tab'){tab=id;q='';sf='all';wf='all';render();scrollTo(0,0)}
+  if(a==='tab'){if(id!==tab)navPush();tab=id;q='';sf='all';wf='all';render();scrollTo(0,0)}
   else if(a==='md'&&id==='usd'&&S.set.pinH&&!unlocked){needUnlock(()=>act('md','usd',el))}
-  else if(a==='md'){md=id;try{localStorage.setItem('shoghli-md',id)}catch(e){}tab=md==='wal'?'whome':md==='usd'?'cards':'home';q='';render();scrollTo(0,0)}
+  else if(a==='md'){if(id!==md)navPush();md=id;try{localStorage.setItem('shoghli-md',id)}catch(e){}tab=md==='wal'?'whome':md==='usd'?'cards':'home';q='';render();scrollTo(0,0)}
   else if(a==='wf'){wf=id;render()}
   else if(a==='wmon'){let [y,m]=wym.split('-').map(Number);m+=+id;if(m<1){m=12;y--}if(m>12){m=1;y++}wym=y+'-'+p2(m);render()}
   else if(a==='wOpenP')wPersonSheet(id);
