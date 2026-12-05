@@ -416,14 +416,14 @@ function orderForm(o){const d=o||{date:today(),store:'شي إن',status:ST[0][0]
   open(`<h3>${o?'تعديل الطلبية':'طلبية جديدة'}</h3><form id="f">
   <div class="inl"><div><label for="st">الموقع</label><select id="st" name="store">${STORES.map(s=>`<option ${s===d.store?'selected':''}>${s}</option>`).join('')}</select></div><div><label for="dt">التاريخ</label><input id="dt" name="date" type="date" value="${esc(d.date)}"></div></div>
   <div class="inl"><div><label for="em">الإيميل/الحساب</label><input id="em" name="email" list="eml" value="${esc(d.email)}" placeholder="12340"><datalist id="eml">${emails.map(e=>`<option value="${esc(e)}">`).join('')}</datalist></div><div><label for="no">رقم الطلبية</label><input id="no" name="no" value="${esc(d.no)}"></div></div>
-  <div class="box"><h4>💸 شريت بقداش؟</h4>
+  <div class="box" style="border-color:var(--red)"><h4>💸 التكلفة: اللي دفعته أنت</h4>
   <div class="inl"><div><label for="pd">دفعت ($) بعد الخصم</label><input id="pd" name="paid" inputmode="decimal" value="${esc(d.paid)}" placeholder="مثلاً 100"></div><div><label for="cr">الدولار عليك</label><input id="cr" name="rate" inputmode="decimal" value="${esc(d.rate)}"></div></div>
-  <label for="cl">أو التكلفة بالدينار مباشرة</label><input id="cl" name="costL" inputmode="decimal" value="${esc(d.costL)}" placeholder="لو تعرفها بالدينار">
+  <label for="cl">أو التكلفة بالدينار مباشرة (الأسهل)</label><input id="cl" name="costL" inputmode="decimal" value="${esc(d.costL)}" placeholder="لو تعرفها بالدينار">
   <p class="note">لو خصمت من بطاقة داخل الطلبية، الدولار عليك يتحسب من البطاقة بروحه.</p></div>
-  ${o?'':`<div class="box"><h4>🛍️ بعت لمين وبقداش؟</h4>
+  ${o?'':`<div class="box" style="border-color:var(--ok)"><h4>🛍️ البيع: اللي يدفعه الزبون</h4>
   <div class="inl"><div><label for="cn">اسم الزبون</label><input id="cn" name="cname" list="cl2"><datalist id="cl2">${S.cust.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist></div><div><label for="cp">رقمه</label><input id="cp" name="cphone" inputmode="tel" placeholder="09xxxxxxxx"></div></div>
   <div class="inl"><div><label for="cu">قيمة القطع ($) قبل الخصم</label><input id="cu" name="cusd" inputmode="decimal"></div><div><label for="cr2">الدولار للزبون</label><input id="cr2" name="crate" inputmode="decimal" value="${esc(S.set.sell)}"></div></div>
-  <div class="inl"><div><label for="cs">أو البيع بالدينار مباشرة</label><input id="cs" name="csale" inputmode="decimal"></div><div><label for="cdp">العربون</label><input id="cdp" name="cdep" inputmode="decimal" placeholder="0"></div></div><div style="margin-top:8px">${accSel('cdepAcc')}</div>
+  <div class="inl"><div><label for="cs">أو البيع بالدينار مباشرة (الأسهل)</label><input id="cs" name="csale" inputmode="decimal"></div><div><label for="cdp">العربون</label><input id="cdp" name="cdep" inputmode="decimal" placeholder="0"></div></div><div style="margin-top:8px">${accSel('cdepAcc')}</div>
   <p class="note">لو السلة فيها أكثر من زبون، أو قطع لمندوبة، زيدهم من داخل الطلبية بعد الحفظ.</p></div>`}
   <p class="note" id="sum" style="font-size:15px;color:var(--ink)"></p>
   <div class="inl"><div><label for="pc">عدد القطع الكلي</label><input id="pc" name="pcs" inputmode="numeric" value="${esc(d.pcs)}"></div><div><label for="mk">سعر السوق اليوم</label><input id="mk" name="mkt" inputmode="decimal" value="${esc(d.mkt??S.set.mkt)}"></div></div>
@@ -432,7 +432,7 @@ function orderForm(o){const d=o||{date:today(),store:'شي إن',status:ST[0][0]
   <div class="btns"><button class="btn">حفظ</button><button type="button" class="btn s" data-a="${o?'openO':'close'}" data-id="${o?esc(o.id):''}">إلغاء</button></div></form>`);
   const v_=id=>$(id)?num($(id).value):0;
   const sum=()=>{const cost=v_('cl')||v_('pd')*v_('cr');const sale=o?null:(v_('cs')||v_('cu')*v_('cr2'));
-    $('sum').innerHTML=(cost?'التكلفة: <b>'+fL(cost)+'</b>':'')+(sale?' · البيع: <b>'+fL(sale)+'</b> · الربح: <b class="'+(sale-cost<0?'neg':'pos')+'">'+fL(sale-cost)+'</b>':'')};
+    const cu=v_('cu');$('sum').innerHTML=(cost?'التكلفة: <b>'+fL(cost)+'</b>':'<b class="neg">⚠ التكلفة مازال ما كتبتهاش فوق</b>')+(sale?' · البيع: <b>'+fL(sale)+'</b>'+(cost?' · الربح: <b class="'+(sale-cost<0?'neg':'pos')+'">'+fL(sale-cost)+'</b>':''):'')+(cu>600?'<br><span class="neg">⚠ قيمة القطع بالدولار '+cu+'$؟ لو قصدك دينار، حطها في خانة الدينار.</span>':'')};
   ['pd','cr','cl','cu','cr2','cs'].forEach(i=>{if($(i))$(i).addEventListener('input',sum)});sum();
   if($('cn'))$('cn').addEventListener('input',e=>{const c=S.cust.find(x=>x.name===e.target.value.trim());if(c&&!$('cp').value)$('cp').value=c.phone||''});
   onSave=fd=>{const v={store:fd.get('store'),date:fd.get('date')||today(),email:fd.get('email').trim(),no:fd.get('no').trim(),paid:fd.get('paid').trim(),rate:fd.get('rate').trim(),costL:fd.get('costL').trim(),pcs:fd.get('pcs').trim(),status:fd.get('status'),note:fd.get('note').trim(),mkt:fd.get('mkt').trim()};
