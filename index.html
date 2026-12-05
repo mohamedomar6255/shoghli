@@ -198,7 +198,7 @@ function load(d){if(!d||typeof d!=='object')return false;S.orders=Array.isArray(
 try{const r=localStorage.getItem(K);if(r)load(JSON.parse(r))}catch(e){}
 let pushT=null;const dl=true;
 const setSync=t=>$('sync').textContent=t;
-function save(){S.ts=Date.now();try{localStorage.setItem(K,JSON.stringify(S));setSync('محفوظ في الهاتف ✓')}catch(e){setSync('⚠ ما تحفظش! ساحة الهاتف؟')}render()}
+function save(){S.ts=Date.now();try{localStorage.setItem(K,JSON.stringify(S));setSync('محفوظ في الهاتف ✓');cloudQueue()}catch(e){setSync('⚠ ما تحفظش! ساحة الهاتف؟')}render()}
 (async()=>{try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}})();
 if('serviceWorker' in navigator){let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(rl)return;rl=true;if(!document.getElementById('ov').classList.contains('on'))location.reload()});window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})}).catch(()=>{})})}
 function backupJSON(){return JSON.stringify(S)}
@@ -620,7 +620,7 @@ function settingsSheet(){open(`<h3>الإعدادات</h3><form id="f">
   <div class="btns"><button class="btn" data-a="share">📤 ابعت نسخة (جيميل…)</button><button class="btn s" data-a="dl">نزّل ملف</button><button class="btn s" data-a="copy">انسخ</button></div><p class="note">آخر نسخة: ${S.set.lastBackup?dLabel(new Date(S.set.lastBackup).toISOString().slice(0,10)):'ما درتش نسخة لين توا'}</p>
   <label for="rf">ترجيع من ملف</label><input id="rf" type="file" accept=".json,application/json,text/plain"><label for="rt">أو الصقها هنا</label><textarea id="rt" rows="3"></textarea>
   <div class="btns"><button class="btn" data-a="merge">➕ زيدها على اللي عندي</button><button class="btn s" data-a="restore">بدّل الكل بيها</button></div><p class="note">"زيدها": الحاجات اللي زدتها توا تقعد، والقديمة تتزاد عليها. "بدّل": يمسح اللي عندك ويحط النسخة بلاصته.</p><p class="note" id="bmsg"></p></div>
-  <div class="btns"><button class="btn s" data-a="close">سكّر</button></div>`);
+  ${cloudBox()}<div class="btns"><button class="btn s" data-a="close">سكّر</button></div>`);
   $('rf').addEventListener('change',async e=>{const f=e.target.files[0];if(f)$('rt').value=await f.text()});
   onSave=fd=>{['sell','ship','kg','off','rate','mkt','grace','shipFx'].forEach(k=>{const v=num(fd.get(k));if(v||k==='off'||k==='grace'||k==='shipFx')S.set[k]=v});close();save()}}
 
@@ -654,7 +654,7 @@ function mergeIn(d){let n=0;const mg=(cur,inc)=>{if(!Array.isArray(inc))return c
   if(!S.wt&&Array.isArray(d.wt))S.wt=d.wt;return n}
 function findL(el){const o=S.orders.find(x=>x.id===el.dataset.id);return {o,l:o&&(o.lines||[]).find(y=>y.id===el.dataset.l)}}
 function copy(t,msgEl,ok){navigator.clipboard.writeText(t).then(()=>{if(msgEl)msgEl.textContent=ok}).catch(()=>{if(msgEl)msgEl.textContent='ما قدرش ينسخ، انسخها بيدك.'})}
-function act(a,id,el){
+function act(a,id,el){if(a.slice(0,3)==='cl_'){cloudAct(a);return}
   if(a==='tab'){if(id!==tab)navPush();tab=id;q='';sf='all';wf='all';render();scrollTo(0,0)}
   else if(a==='md'&&id==='usd'&&S.set.pinH&&!unlocked){needUnlock(()=>act('md','usd',el))}
   else if(a==='md'){if(id!==md)navPush();md=id;try{localStorage.setItem('shoghli-md',id)}catch(e){}tab=md==='wal'?'whome':md==='usd'?'cards':'home';q='';render();scrollTo(0,0)}
@@ -732,6 +732,57 @@ function act(a,id,el){
   else if(a==='merge'){try{const d=JSON.parse($('rt').value);if(!d||!Array.isArray(d.orders))throw 0;snapshot('اتزادت النسخة');const n=mergeIn(d);close();save();toastMsg('اتزاد: '+n+' حاجة ✓')}catch(e){$('bmsg').textContent='النسخة هذي موش صحيحة.'}}
   else if(a==='restore'){try{const d=JSON.parse($('rt').value);if(!d||!Array.isArray(d.orders))throw 0;snapshot('رجعت النسخة');load(d);close();save()}catch(e){$('bmsg').textContent='النسخة هذي موش صحيحة.'}}
 }
+/* ---------- cloud sync (Supabase) ---------- */
+var CL_URL='https://uvpkwaniojpjvncbxjwb.supabase.co',CL_KEY='sb_publishable_ms9iKxs3R_ikmb9ncmF9kw_B2Q3oB9w',CLK='shoghli-cloud';
+var cl=null,clBusy=false,clAgain=false,clT=null,clLast=0,clErr='';
+try{cl=JSON.parse(localStorage.getItem(CLK)||'null')}catch(e){cl=null}
+function clSave(){try{if(cl)localStorage.setItem(CLK,JSON.stringify(cl));else localStorage.removeItem(CLK)}catch(e){}}
+function cb64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function cub64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+async function clDerive(email,pw){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('shoghli-sync:'+email.toLowerCase()),iterations:200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['encrypt','decrypt']);return cb64(await crypto.subtle.exportKey('raw',k))}
+async function clKey(){return crypto.subtle.importKey('raw',cub64(cl.k),'AES-GCM',false,['encrypt','decrypt'])}
+async function clEnc(obj){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await clKey(),new TextEncoder().encode(JSON.stringify(obj)));return {v:1,iv:cb64(iv),ct:cb64(ct),ts:obj.ts}}
+async function clDec(d){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:cub64(d.iv)},await clKey(),cub64(d.ct));return JSON.parse(new TextDecoder().decode(pt))}
+async function clFetch(path,opt){opt=opt||{};const h=Object.assign({apikey:CL_KEY,'Content-Type':'application/json'},opt.headers||{});const r=await fetch(CL_URL+path,Object.assign({},opt,{headers:h,cache:'no-store'}));let j=null;const t=await r.text();try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok){const m=(j&&(j.msg||j.message||j.error_description||j.error))||('HTTP '+r.status);const er=new Error(m);er.status=r.status;er.code=j&&(j.code||j.error_code);throw er}return j}
+function clSession(j){cl.at=j.access_token;cl.rt=j.refresh_token;cl.exp=Date.now()+(num(j.expires_in)||3600)*1000;if(j.user&&j.user.id)cl.uid=j.user.id;clSave()}
+async function clToken(){if(cl.at&&Date.now()<cl.exp-60000)return cl.at;try{clSession(await clFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:cl.rt})}))}catch(e){if(e.status&&e.status<500){cl.at='';cl.rt='';clSave();const er=new Error('auth');er.auth=true;throw er}throw e}return cl.at}
+function clTxt(m){clErr=m;try{setSync(m)}catch(e){}const x=document.getElementById('clmsg');if(x)x.textContent=m}
+function clMsgErr(e){const m=String(e&&e.message||e);if(e&&e.auth)return '☁️ لازم تدخل مرة تانية من الإعدادات';if(/Invalid login/i.test(m))return 'الإيميل أو كلمة السر غلط.';if(/not confirmed/i.test(m))return 'لازم تأكد الإيميل: افتح الرسالة من Supabase واضغط الرابط، وبعدين ارجع اضغط "دخول".';if(/already registered|already been registered|exists/i.test(m))return 'الإيميل هذا عنده حساب. اضغط "دخول".';if(/Password should|at least/i.test(m))return 'كلمة السر لازم 6 حروف أو أكثر.';if(/rate limit|security purposes/i.test(m))return 'استنى شوية وجرّب مرة تانية.';if(e&&(e.code==='PGRST205'||e.code==='42P01'||/shoghli_state/.test(m)))return '⚠ جدول السحابة مش موجود: شغّل كود SQL في Supabase.';if(e instanceof TypeError||/Failed to fetch|NetworkError|Load failed/i.test(m))return 'محفوظ في الهاتف ✓ · ☁️ نستنى النت';return '☁️ ما تزامنش: '+m.slice(0,70)}
+function cloudQueue(){if(!cl||!cl.rt)return;clearTimeout(clT);clT=setTimeout(()=>cloudSync(),2500)}
+function clApply(d){const bio=S.set.bioId;load(d);S.set.bioId=bio;try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}render()}
+function clPack(){const o=JSON.parse(JSON.stringify(S));if(o.set)o.set.bioId='';return o}
+async function cloudSync(force){if(!cl||!cl.rt||!cl.k)return;if(clBusy){clAgain=true;return}
+  if(!force&&document.getElementById('ov').classList.contains('on')){clearTimeout(clT);clT=setTimeout(()=>cloudSync(),4000);return}
+  clBusy=true;try{const tok=await clToken();const H={Authorization:'Bearer '+tok};
+    const rows=await clFetch('/rest/v1/shoghli_state?select=data,updated_at&user_id=eq.'+cl.uid,{headers:H});
+    const rem=rows&&rows[0]&&rows[0].data;const rts=rem?num(rem.ts):0;const synced=num(cl.st);const dirty=num(S.ts)>synced;let push=false;
+    if(rem&&rts>synced){let d;try{d=await clDec(rem)}catch(e){throw new Error('ما قدرتش نفك بيانات السحابة (كلمة السر تبدلت؟)')}
+      if(!dirty||!num(S.ts)){clApply(d);cl.st=rts;clSave()}
+      else{const mine=JSON.parse(JSON.stringify(S));if(rts>num(S.ts)){clApply(d);mergeIn(mine)}else mergeIn(d);S.ts=Date.now();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}render();push=true}}
+    else if(dirty&&num(S.ts))push=true;
+    if(push){const ts=num(S.ts);const data=await clEnc(clPack());await clFetch('/rest/v1/shoghli_state',{method:'POST',headers:Object.assign({Prefer:'resolution=merge-duplicates,return=minimal'},H),body:JSON.stringify({user_id:cl.uid,data,updated_at:new Date(ts).toISOString()})});cl.st=ts;clSave()}
+    clLast=Date.now();clTxt('☁️ متزامن ✓')}
+  catch(e){clTxt(clMsgErr(e))}
+  finally{clBusy=false;if(clAgain){clAgain=false;setTimeout(()=>cloudSync(),300)}}}
+function cloudBox(){const t=clLast?new Date(clLast).toLocaleTimeString('ar-LY',{hour:'2-digit',minute:'2-digit'}):'';
+  if(cl&&cl.rt)return `<div class="box"><h4>☁️ المزامنة</h4><p class="note">داخل بـ <b dir="ltr">${esc(cl.email)}</b>. أي حاجة تزيدها تطلع في السحابة وتوصل لأي تليفون أو لابتوب تدخل منه بنفس الحساب.</p><div class="btns"><button type="button" class="btn" data-a="cl_sync">🔄 زامن توا</button><button type="button" class="btn s" data-a="cl_out">اطلع من الحساب</button></div><p class="note" id="clmsg">${t?'آخر مزامنة: '+t:esc(clErr)}</p></div>`;
+  return `<div class="box"><h4>☁️ المزامنة (تليفون + لابتوب)</h4><p class="note">ادخل بنفس الإيميل وكلمة السر في كل جهاز، وبياناتك تكون نفسها. البيانات تطلع مقفولة بكلمة السر، حتى Supabase ما يقدرش يقراها.</p>
+  <label for="cle">الإيميل</label><input id="cle" type="email" dir="ltr" autocomplete="username" value="${esc(cl&&cl.email||'')}"><label for="clp">كلمة السر (6 أو أكثر)</label><input id="clp" type="password" dir="ltr" autocomplete="current-password">
+  <div class="btns"><button type="button" class="btn" data-a="cl_in">دخول</button><button type="button" class="btn s" data-a="cl_up">حساب جديد</button></div>
+  <p class="note">⚠ لو نسيت كلمة السر، اللي في السحابة ما يتفتحش. اللي في التليفون يقعد، وتقدر تعمل حساب جديد.</p><p class="note" id="clmsg">${esc(clErr&&/☁️ لازم/.test(clErr)?clErr:'')}</p></div>`}
+async function cloudAct(a){const m=t=>{const x=document.getElementById('clmsg');if(x)x.textContent=t};
+  if(a==='cl_sync'){m('⏳ يتزامن…');await cloudSync(true);if(!clErr.startsWith('☁️ متزامن'))m(clErr);else m('آخر مزامنة: توا ✓');return}
+  if(a==='cl_out'){if(!confirm('تطلع من الحساب في الجهاز هذا؟ بياناتك تقعد في التليفون وفي السحابة.'))return;cl=null;clSave();clErr='';setSync('محفوظ في الهاتف ✓');settingsSheet();return}
+  const email=($('cle').value||'').trim(),pw=$('clp').value||'';if(!/^\S+@\S+\.\S+$/.test(email)){m('اكتب إيميل صحيح.');return}if(pw.length<6){m('كلمة السر لازم 6 حروف أو أكثر.');return}
+  m('⏳ لحظة…');try{
+    if(a==='cl_up'){const j=await clFetch('/auth/v1/signup',{method:'POST',body:JSON.stringify({email,password:pw})});if(!j||!j.access_token){m('✉️ تعمل الحساب. افتح إيميلك واضغط رابط التأكيد من Supabase (لو الصفحة ما فتحتش عادي)، وبعدين ارجع هنا واضغط "دخول".');return}cl={email,k:await clDerive(email,pw),st:0};clSession(j)}
+    else{const j=await clFetch('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password:pw})});cl={email,k:await clDerive(email,pw),st:0};clSession(j)}
+    m('⏳ يتزامن…');await cloudSync(true);settingsSheet();toastMsg(clErr.startsWith('☁️ متزامن')?'☁️ دخلت وتزامن ✓':clErr)}
+  catch(e){if(cl&&!cl.rt)cl=null;m(clMsgErr(e))}}
+document.addEventListener('visibilitychange',()=>{if(!cl||!cl.rt)return;if(document.hidden){if(num(S.ts)>num(cl.st))cloudSync(true)}else cloudSync()});
+window.addEventListener('online',()=>cloudSync());
+setInterval(()=>{if(!document.hidden)cloudSync()},60000);
+if(cl&&cl.rt)setTimeout(()=>cloudSync(),800);
 // (removed mousedown focus trick)
 window.addEventListener('error',ev=>{try{toastMsg('صار خطأ: '+String(ev.message||'').slice(0,80))}catch(e){}});window.addEventListener('unhandledrejection',ev=>{try{toastMsg('صار خطأ: '+String((ev.reason&&ev.reason.message)||ev.reason||'').slice(0,80))}catch(e){}});
 const blurIn=()=>{const ae=document.activeElement;if(ae&&ae.matches&&ae.matches('input,textarea,select'))ae.blur()};
