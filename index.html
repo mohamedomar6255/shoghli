@@ -582,7 +582,7 @@ function custMonth(){let R=custMonthData(ym);if(q)R=R.filter(r=>r.name.includes(
 function custOpenLines(cid,m){const r=[];S.orders.forEach(o=>{if(m&&(o.date||'').slice(0,7)!==m)return;(o.lines||[]).forEach(l=>{if(l.cust===cid&&!l.mine&&!l.agent)r.push({o,l})})});return r.sort((a,b)=>(a.o.date||'').localeCompare(b.o.date||''))}
 function payCust(cid,m,amt,ac){let left=r2(amt);const ls=custOpenLines(cid,m).filter(y=>L(y.o,y.l).rem>0.009);if(!ls.length)return 0;const d=today(),r=mkt();
   ls.forEach((y,i)=>{if(left<=0.009)return;const rem=r2(L(y.o,y.l).rem),part=i===ls.length-1?left:Math.min(left,rem);if(part<=0)return;left=r2(left-part);
-    if(!num(y.l.dep)&&!(y.l.pays||[]).length){y.l.dep=part;y.l.depR=r;y.l.depAcc=ac}else{y.l.pays=y.l.pays||[];y.l.pays.push({a:part,d,r,acc:ac})}});return ls.length}
+    if(!num(y.l.dep)&&!(y.l.pays||[]).length){y.l.dep=part;y.l.depR=r0(y.o)||r;y.l.depAcc=ac}else{y.l.pays=y.l.pays||[];y.l.pays.push({a:part,d,r,acc:ac})}});return ls.length}
 function qpSheet(cid,m){const c=S.cust.find(x=>x.id===cid);if(!c)return close();const ls=custOpenLines(cid,m);const T=ls.reduce((a,y)=>{const x=L(y.o,y.l);a.due+=x.due;a.got+=x.got;a.rem+=Math.max(0,x.rem);return a},{due:0,got:0,rem:0});
   open(`<h3>${esc(c.name)}</h3><div class="sub">${m?'طلبيات '+ymLabel(m):'كل الطلبيات'} · ${ls.length} طلبية</div>
   <div class="qpBig"><div><b>${fL(T.due)}</b><span>المجموع</span></div><div><b class="pos">${fL(T.got)}</b><span>دفع</span></div><div><b class="${T.rem>0.009?'neg':'pos'}">${fL(T.rem)}</b><span>الباقي</span></div></div>
