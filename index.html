@@ -102,7 +102,7 @@ label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 .mini{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);margin-top:3px}.mini b{color:var(--ink)}
 .secret{font-family:ui-monospace,Menlo,monospace;direction:ltr;text-align:left;background:var(--soft);border-radius:10px;padding:8px 10px;overflow-wrap:anywhere;font-size:15px}
 .x{border:0;background:none;color:var(--red);width:40px;height:40px;font-size:18px}
-.hidenum .big,.hidenum .amt,.hidenum .pk b,.hidenum .stat b,.hidenum .kv b,.hidenum .mini b,.hidenum #sum b,.hidenum .sec .sub,.hidenum select option{filter:blur(9px);user-select:none}
+.hidenum .big,.hidenum .amt,.hidenum .pk b,.hidenum .stat b,.hidenum .kv b,.hidenum .mini b,.hidenum #sum b,.hidenum .sec .sub,.hidenum select option,.hidenum .qpBig b,.hidenum .ctR>span:not(:first-child),.hidenum .stat b,.hidenum .row small b,.hidenum .bar{filter:blur(9px);user-select:none}
 .pinin{font-size:28px;text-align:center;letter-spacing:10px;direction:ltr}
 .toast{pointer-events:none;position:fixed;bottom:100px;inset-inline:0;margin:auto;width:max-content;max-width:92vw;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;display:none;gap:14px;align-items:center;z-index:30}
 .toast.on{display:flex}.toast button{pointer-events:auto}.toast button{background:none;border:0;color:var(--pink);font-weight:800;min-height:40px}
@@ -300,6 +300,9 @@ function pinSheet(){if(S.set.pinH&&!unlocked)return needUnlock(pinSheet);open(`<
   ${S.set.pinH?`<div class="box"><h4>🖐 البصمة</h4><p class="note">${S.set.bioId?'البصمة مفعّلة: تفتح بيها بدل الرقم.':'افتح فلوسي والأكواد ببصمتك بدل ما تكتب الرقم.'}</p><div class="btns">${S.set.bioId?'<button type="button" class="btn s" data-a="bioOff">شيل البصمة</button>':'<button type="button" class="btn s" data-a="bioOn">فعّل البصمة</button>'}</div><p class="note" id="bmsg2"></p></div>`:''}<p class="note">⚠ لو نسيت الرقم وما عندكش بصمة، ما فيش طريقة تفتح فلوسي إلا بنسخة احتياطية قديمة. خلّي نسخة ديما.</p>`);
   onSave=async fd=>{const a=fd.get('p1')||'',b=fd.get('p2')||'';if(!/^\d{4,8}$/.test(a)){$('pmsg').textContent='لازم 4 لين 8 أرقام';return}if(a!==b){$('pmsg').textContent='الرقمين موش نفس الشي';return}S.set.pinH=await hashPin(a);unlocked=true;close();save();toastMsg('القفل تفعّل 🔒')}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.set.pinH){unlocked=false;reveal={};if(md==='usd'){md='work';tab='home';render()}if($('ov').classList.contains('on')&&/cardSheet|accSheet/.test(String(curSheet)))close()}});
+function eyeSet(v){eyeTemp=false;try{localStorage.setItem('shoghli-eye',v)}catch(e){}applyEye()}
+function eyeOpen(fn){if(S.set.pinH){unlocked=false;needUnlock(()=>{eyeSet('0');fn()})}else{eyeSet('0');fn();toastMsg('باش يطلب البصمة: الإعدادات ← قفل فلوسي ← فعّل البصمة')}}
+const EYE_GATE=new Set(['openO','payL','editL','openC','openA','openS','qp','qpAll','openFull','reqEdit','wOpenP','editO']);
 var eyeTemp=false;function applyEye(){let on=false;try{on=localStorage.getItem('shoghli-eye')==='1'}catch(e){}on=on&&!eyeTemp;document.body.classList.toggle('hidenum',on);const b=$('eyeb');if(b)b.textContent=on?'🙈':'👁'}
 
 /* ---------- accounts (فلوسي) ---------- */
@@ -726,7 +729,7 @@ function mergeIn(d){let n=0;const mg=(cur,inc)=>{if(!Array.isArray(inc))return c
   if(!S.wt&&Array.isArray(d.wt))S.wt=d.wt;return n}
 function findL(el){const o=S.orders.find(x=>x.id===el.dataset.id);return {o,l:o&&(o.lines||[]).find(y=>y.id===el.dataset.l)}}
 function copy(t,msgEl,ok){navigator.clipboard.writeText(t).then(()=>{if(msgEl)msgEl.textContent=ok}).catch(()=>{if(msgEl)msgEl.textContent='ما قدرش ينسخ، انسخها بيدك.'})}
-function act(a,id,el){if(a.slice(0,3)==='cl_'){cloudAct(a);return}
+function act(a,id,el){if(EYE_GATE.has(a)&&document.body.classList.contains('hidenum')){eyeOpen(()=>act(a,id,el));return}if(a.slice(0,3)==='cl_'){cloudAct(a);return}
   if(a==='tab'){if(id!==tab)navPush();tab=id;q='';sf='all';wf='all';render();scrollTo(0,0)}
   else if(a==='md'&&id==='usd'&&S.set.pinH&&!unlocked){needUnlock(()=>act('md','usd',el))}
   else if(a==='md'){if(id!==md)navPush();md=id;try{localStorage.setItem('shoghli-md',id)}catch(e){}tab=md==='wal'?'whome':md==='usd'?'cards':'home';q='';render();scrollTo(0,0)}
@@ -788,9 +791,7 @@ function act(a,id,el){if(a.slice(0,3)==='cl_'){cloudAct(a);return}
   else if(a==='editK')cardForm(card(id));
   else if(a==='rev'){needUnlock(()=>{reveal[id]=!reveal[id];cardSheet(id)})}
   else if(a==='eye'){let st=false;try{st=localStorage.getItem('shoghli-eye')==='1'}catch(e){}
-    const setE=v=>{eyeTemp=false;try{localStorage.setItem('shoghli-eye',v)}catch(e){}applyEye()};
-    if(st){if(S.set.pinH){unlocked=false;needUnlock(()=>setE('0'))}else{setE('0');toastMsg('باش يطلب البصمة: الإعدادات ← قفل فلوسي ← فعّل البصمة')}}
-    else setE('1')}
+    if(st)eyeOpen(()=>{});else eyeSet('1')}
   else if(a==='pin')pinSheet();
   else if(a==='bioTry'){bioCheck().then(()=>{unlocked=true;close();const f=afterUnlock;afterUnlock=null;if(f)f()}).catch(()=>{$('pmsg').textContent='البصمة ما نجحتش، اكتب الرقم'})}
   else if(a==='bioOn'){bioAvail().then(ok=>{if(!ok){$('bmsg2').textContent='هاتفك ما يدعمش البصمة هنا.';return}bioSetup().then(()=>{toastMsg('البصمة تفعّلت 🖐');pinSheet()}).catch(e=>{$('bmsg2').textContent='ما تفعّلتش: '+(e.message||'')})})}
