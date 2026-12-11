@@ -289,19 +289,53 @@ async function bioAvail(){try{return !!(window.PublicKeyCredential&&await Public
 async function bioSetup(){const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'شغلي'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'shoghli',displayName:'شغلي'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});S.set.bioId=b64(c.rawId);save()}
 async function bioCheck(){await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:unb64(S.set.bioId)}],userVerification:'required',timeout:60000}});return true}
 async function hashPin(p){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('shoghli:'+p));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h=0;for(const c of 'shoghli:'+p)h=(h*31+c.charCodeAt(0))|0;return 'x'+h}}
-function needUnlock(fn){if(!S.set.pinH||unlocked)return fn();afterUnlock=fn;
-  if(S.set.bioId&&!needUnlock.skipBio){bioCheck().then(()=>{unlocked=true;const f=afterUnlock;afterUnlock=null;if(f)f()}).catch(()=>{needUnlock.skipBio=true;needUnlock(fn);needUnlock.skipBio=false});return}
-  open(`<h3>🔒 فلوسي مقفولة</h3><p class="note">اكتب الرقم السري باش تفتح.</p><form id="f"><input name="pin" class="pinin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" required aria-label="الرقم السري"><p class="note neg" id="pmsg"></p><div class="btns"><button class="btn">افتح</button>${S.set.bioId?'<button type="button" class="btn s" data-a="bioTry">🖐 البصمة</button>':''}<button type="button" class="btn s" data-a="close">إلغاء</button></div></form>`);
+/* ---------- card code encryption (PIN based) ---------- */
+// Card codes are sealed with AES-GCM using a key derived from the PIN (PBKDF2).
+// The PIN itself is never stored: S.set.pinV is a sealed check value, so a wrong PIN simply fails to open it.
+// Old installs used S.set.pinH (plain SHA-256 of the PIN); it is upgraded to pinV the first time the PIN is typed.
+let cPin='';const ckeys=new Map();const KDF_IT=310000;
+const hasPin=()=>!!(S.set.pinH||S.set.pinV);
+const plainCode=k=>!!(k&&(String(k.code||'')!==''||String(k.pin||'')!==''));
+const hasCode=k=>!!(k&&(k.enc||plainCode(k)));
+const newSalt=()=>b64(crypto.getRandomValues(new Uint8Array(16)));
+async function pinKey(pin,salt){const id=salt+'|'+pin;if(ckeys.has(id))return ckeys.get(id);
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode('shoghli-pin:'+pin),'PBKDF2',false,['deriveKey']);
+  const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:unb64(salt),iterations:KDF_IT,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);ckeys.set(id,k);return k}
+async function encWith(pin,salt,txt){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await pinKey(pin,salt),new TextEncoder().encode(txt));return {v:1,s:salt,iv:b64(iv),ct:b64(ct)}}
+async function decWith(pin,e){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},await pinKey(pin,e.s),unb64(e.ct));return new TextDecoder().decode(pt)}
+const makePinV=pin=>encWith(pin,newSalt(),'shoghli-ok');
+async function checkPin(pin){if(S.set.pinV){try{return await decWith(pin,S.set.pinV)==='shoghli-ok'}catch(e){return false}}if(S.set.pinH)return (await hashPin(pin))===S.set.pinH;return false}
+// Seal one card. The plaintext is only cleared after the sealed copy has been opened again and matches.
+async function sealCard(k,pin,code,p){code=String(code||'');p=String(p||'');const e=await encWith(pin,S.set.pinV.s,JSON.stringify({c:code,p}));const back=JSON.parse(await decWith(pin,e));
+  if(back.c!==code||back.p!==p)throw new Error('verify');k.enc=e;k.code='';k.pin=''}
+async function openCard(k){if(!k.enc)return {c:String(k.code||''),p:String(k.pin||'')};const o=JSON.parse(await decWith(cPin,k.enc));return {c:String(o.c||''),p:String(o.p||'')}}
+async function sealAll(){if(!cPin||!S.set.pinV)return 0;let n=0;
+  for(const k of S.cards){try{if(plainCode(k)){await sealCard(k,cPin,k.code,k.pin);n++}else if(k.enc&&k.enc.s!==S.set.pinV.s){const o=await openCard(k);await sealCard(k,cPin,o.c,o.p);n++}}catch(e){}}return n}
+// After a correct PIN: upgrade an old PIN hash and seal any codes still in plain text.
+async function afterPin(pin){cPin=pin;let ch=false;if(!S.set.pinV){S.set.pinV=await makePinV(pin);S.set.pinH='';ch=true}if(await sealAll())ch=true;if(ch)save()}
+function pinPrompt(title,note,withBio){open(`<h3>${title}</h3><p class="note">${note}</p><form id="f"><input name="pin" class="pinin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required aria-label="الرقم السري"><p class="note neg" id="pmsg"></p><div class="btns"><button class="btn">افتح</button>${withBio&&S.set.bioId?'<button type="button" class="btn s" data-a="bioTry">🖐 البصمة</button>':''}<button type="button" class="btn s" data-a="close">إلغاء</button></div></form>`);
   setTimeout(()=>{const i=document.querySelector('#f .pinin');if(i)i.focus()},80);
-  onSave=async fd=>{const h=await hashPin(fd.get('pin')||'');if(h===S.set.pinH){unlocked=true;close();const f=afterUnlock;afterUnlock=null;if(f)f()}else{$('pmsg').textContent='الرقم غلط';const i=document.querySelector('#f .pinin');i.value='';i.focus()}}}
-function pinSheet(){if(S.set.pinH&&!unlocked)return needUnlock(pinSheet);open(`<h3>🔒 قفل فلوسي</h3><p class="note">${S.set.pinH?'فلوسي مقفولة برقم سري. تقدر تبدله أو تشيله.':'حط رقم سري (4 أرقام أو أكثر). قسم فلوسي وأكواد البطاقات ما يفتحوش إلا بيه.'}</p>
-  <form id="f"><input name="p1" class="pinin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" aria-label="الرقم الجديد" required><input name="p2" class="pinin" type="password" inputmode="numeric" maxlength="8" placeholder="عاوده" aria-label="عاود الرقم" style="margin-top:8px" required><p class="note neg" id="pmsg"></p>
-  <div class="btns"><button class="btn">${S.set.pinH?'بدّل الرقم':'فعّل القفل'}</button>${S.set.pinH?'<button type="button" class="btn r" data-a="pinOff">شيل القفل</button>':''}<button type="button" class="btn s" data-a="settings">رجوع</button></div></form>
-  ${S.set.pinH?`<div class="box"><h4>🖐 البصمة</h4><p class="note">${S.set.bioId?'البصمة مفعّلة: تفتح بيها بدل الرقم.':'افتح فلوسي والأكواد ببصمتك بدل ما تكتب الرقم.'}</p><div class="btns">${S.set.bioId?'<button type="button" class="btn s" data-a="bioOff">شيل البصمة</button>':'<button type="button" class="btn s" data-a="bioOn">فعّل البصمة</button>'}</div><p class="note" id="bmsg2"></p></div>`:''}<p class="note">⚠ لو نسيت الرقم وما عندكش بصمة، ما فيش طريقة تفتح فلوسي إلا بنسخة احتياطية قديمة. خلّي نسخة ديما.</p>`);
-  onSave=async fd=>{const a=fd.get('p1')||'',b=fd.get('p2')||'';if(!/^\d{4,8}$/.test(a)){$('pmsg').textContent='لازم 4 لين 8 أرقام';return}if(a!==b){$('pmsg').textContent='الرقمين موش نفس الشي';return}S.set.pinH=await hashPin(a);unlocked=true;close();save();toastMsg('القفل تفعّل 🔒')}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.set.pinH){unlocked=false;reveal={};if(md==='usd'){md='work';tab='home';render()}if($('ov').classList.contains('on')&&/cardSheet|accSheet/.test(String(curSheet)))close()}});
+  onSave=async fd=>{const pin=fd.get('pin')||'';$('pmsg').textContent='⏳';if(await checkPin(pin)){unlocked=true;close();await afterPin(pin);const f=afterUnlock;afterUnlock=null;if(f)f()}else{$('pmsg').textContent='الرقم غلط';const i=document.querySelector('#f .pinin');if(i){i.value='';i.focus()}}}}
+function needUnlock(fn){if(!hasPin()||unlocked)return fn();afterUnlock=fn;
+  if(S.set.bioId&&!needUnlock.skipBio){bioCheck().then(()=>{unlocked=true;const f=afterUnlock;afterUnlock=null;if(f)f()}).catch(()=>{needUnlock.skipBio=true;needUnlock(fn);needUnlock.skipBio=false});return}
+  pinPrompt('🔒 فلوسي مقفولة','اكتب الرقم السري باش تفتح.',true)}
+// Card codes need the PIN itself (the fingerprint only opens the screen, it can't open the encryption).
+function needKey(fn){if(!hasPin()||cPin)return fn();afterUnlock=fn;pinPrompt('🔒 أكواد البطاقات','الأكواد متشفرة بالرقم السري، فتتفتح بيه بس حتى لو البصمة مفعّلة.',false)}
+function pinSheet(){if(hasPin()&&!cPin)return needKey(pinSheet);const plain=S.cards.filter(plainCode).length;
+  open(`<h3>🔒 قفل فلوسي</h3><p class="note">${hasPin()?'فلوسي مقفولة برقم سري، وأكواد البطاقات متشفرة بيه. تقدر تبدله أو تشيله.':'حط رقم سري (4 أرقام أو أكثر، والأحسن 6 أو أكثر). قسم فلوسي يتقفل بيه، وأكواد البطاقات تتشفر بيه.'}</p>
+  ${!hasPin()&&plain?`<p class="note" style="color:var(--warn)">⚠ عندك ${plain} بطاقة أكوادها محفوظة بدون تشفير. لما تفعّل الرقم تتشفر بروحها.</p>`:''}
+  <form id="f"><input name="p1" class="pinin" type="password" inputmode="numeric" maxlength="12" placeholder="••••" aria-label="الرقم الجديد" required><input name="p2" class="pinin" type="password" inputmode="numeric" maxlength="12" placeholder="عاوده" aria-label="عاود الرقم" style="margin-top:8px" required><p class="note neg" id="pmsg"></p>
+  <div class="btns"><button class="btn">${hasPin()?'بدّل الرقم':'فعّل القفل'}</button>${hasPin()?'<button type="button" class="btn r" data-a="pinOff">شيل القفل</button>':''}<button type="button" class="btn s" data-a="settings">رجوع</button></div></form>
+  ${hasPin()?`<div class="box"><h4>🖐 البصمة</h4><p class="note">${S.set.bioId?'البصمة مفعّلة: تفتح بيها فلوسي بدل الرقم. أكواد البطاقات تطلب الرقم.':'افتح فلوسي ببصمتك بدل ما تكتب الرقم. أكواد البطاقات تقعد تطلب الرقم.'}</p><div class="btns">${S.set.bioId?'<button type="button" class="btn s" data-a="bioOff">شيل البصمة</button>':'<button type="button" class="btn s" data-a="bioOn">فعّل البصمة</button>'}</div><p class="note" id="bmsg2"></p></div>`:''}<p class="note">⚠ لو نسيت الرقم، أكواد البطاقات المتشفرة ما تتفتحش أبداً، حتى من النسخة الاحتياطية. احفظ الرقم في مكان آمن.</p>`);
+  onSave=async fd=>{const a=fd.get('p1')||'',b=fd.get('p2')||'';if(!/^\d{4,12}$/.test(a)){$('pmsg').textContent='لازم 4 لين 12 رقم';return}if(a!==b){$('pmsg').textContent='الرقمين موش نفس الشي';return}
+    $('pmsg').textContent='⏳ لحظة…';const old=cPin,L=[];let bad=0;
+    for(const k of S.cards){if(k.enc){try{const o=await openCard(k);L.push([k,o.c,o.p])}catch(e){bad++}}else if(plainCode(k))L.push([k,k.code,k.pin])}
+    const pv=await makePinV(a);S.set.pinV=pv;S.set.pinH='';cPin=a;let fail=0;
+    for(const [k,c,p] of L){try{await sealCard(k,a,c,p)}catch(e){fail++;if(!k.enc){k.code=c;k.pin=p}}}
+    unlocked=true;close();save();toastMsg(old?'الرقم تبدّل 🔒':'القفل تفعّل والأكواد تشفرت 🔒');if(bad||fail)setTimeout(()=>toastMsg('⚠ '+(bad+fail)+' بطاقة ما قدرتش نعاود نشفرها'),5200)}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&hasPin()){unlocked=false;reveal={};cPin='';ckeys.clear();if(md==='usd'){md='work';tab='home';render()}if($('ov').classList.contains('on')&&/cardSheet|accSheet/.test(String(curSheet)))close()}});
 function eyeSet(v){eyeTemp=false;try{localStorage.setItem('shoghli-eye',v)}catch(e){}applyEye()}
-function eyeOpen(fn){if(S.set.pinH){unlocked=false;needUnlock(()=>{eyeSet('0');fn()})}else{eyeSet('0');fn();toastMsg('باش يطلب البصمة: الإعدادات ← قفل فلوسي ← فعّل البصمة')}}
+function eyeOpen(fn){if(hasPin()){unlocked=false;needUnlock(()=>{eyeSet('0');fn()})}else{eyeSet('0');fn();toastMsg('باش يطلب البصمة: الإعدادات ← قفل فلوسي ← فعّل البصمة')}}
 const EYE_GATE=new Set(['openO','payL','editL','openC','openA','openS','qp','qpAll','openFull','reqEdit','wOpenP','editO']);
 var eyeTemp=false;function applyEye(){let on=false;try{on=localStorage.getItem('shoghli-eye')==='1'}catch(e){}on=on&&!eyeTemp;document.body.classList.toggle('hidenum',on);const b=$('eyeb');if(b)b.textContent=on?'🙈':'👁'}
 
@@ -656,12 +690,16 @@ function cardForm(k){const d=k||{store:'شي إن',date:today()};
   <div class="inl"><div><label for="lb">اسم مختصر</label><input id="lb" name="label" value="${esc(d.label)}" placeholder="مثلاً: بطاقة 3 ديسمبر"></div><div><label for="st">الموقع</label><select id="st" name="store">${STORES.map(s=>`<option ${s===d.store?'selected':''}>${s}</option>`).join('')}</select></div></div>
   <div class="inl"><div><label for="fc">قيمتها ($)</label><input id="fc" name="face" inputmode="decimal" required value="${esc(d.face)}" placeholder="300"></div><div><label for="cs">شريتها بـ (د.ل)</label><input id="cs" name="cost" inputmode="decimal" required value="${esc(d.cost)}" placeholder="3210"></div></div>
   <p class="note" id="rt"></p>
-  <label for="cd">رقم البطاقة / ID</label><input id="cd" name="code" dir="ltr" value="${esc(d.code)}" autocomplete="off">
-  <div class="inl"><div><label for="pn">الباسورد / PIN</label><input id="pn" name="pin" dir="ltr" value="${esc(d.pin)}" autocomplete="off"></div><div><label for="dt">تاريخ الشراء</label><input id="dt" name="date" type="date" value="${esc(d.date)}"></div></div>
+  <label for="cd">رقم البطاقة / ID</label><input id="cd" name="code" dir="ltr" value="${k&&k.enc?'':esc(d.code)}" placeholder="${k&&k.enc?'محفوظ ومتشفر، خليه فاضي باش يقعد':''}" autocomplete="off">
+  <div class="inl"><div><label for="pn">الباسورد / PIN</label><input id="pn" name="pin" dir="ltr" value="${k&&k.enc?'':esc(d.pin)}" placeholder="${k&&k.enc?'محفوظ ومتشفر':''}" autocomplete="off"></div><div><label for="dt">تاريخ الشراء</label><input id="dt" name="date" type="date" value="${esc(d.date)}"></div></div>
   <div class="btns"><button class="btn">حفظ</button><button type="button" class="btn s" data-a="${k?'openK':'close'}" data-id="${k?esc(k.id):''}">إلغاء</button></div></form>`);
   const up=()=>{const f=num($('fc').value),c=num($('cs').value);$('rt').textContent=f&&c?'الدولار عليك: '+r2(c/f)+' د.ل':''};$('fc').addEventListener('input',up);$('cs').addEventListener('input',up);up();
-  onSave=fd=>{const v={label:fd.get('label').trim(),store:fd.get('store'),face:fd.get('face').trim(),cost:fd.get('cost').trim(),code:fd.get('code').trim(),pin:fd.get('pin').trim(),date:fd.get('date')||today()};
-    if(!num(v.face))return;if(!v.label)v.label='بطاقة '+fU(num(v.face));let t=k;if(k)Object.assign(k,v);else{t={id:uid(),...v};S.cards.push(t)}if(cardRate(t))S.set.rate=r2(cardRate(t));save();cardSheet(t.id)}}
+  onSave=async fd=>{const v={label:fd.get('label').trim(),store:fd.get('store'),face:fd.get('face').trim(),cost:fd.get('cost').trim(),date:fd.get('date')||today()},nc=fd.get('code').trim(),np=fd.get('pin').trim();
+    if(!num(v.face))return;if(!v.label)v.label='بطاقة '+fU(num(v.face));let t=k;if(k)Object.assign(k,v);else{t={id:uid(),...v};S.cards.push(t)}
+    if(!(t.enc&&!nc&&!np)){let c=nc,p=np;if(t.enc){try{const o=await openCard(t);c=nc||o.c;p=np||o.p}catch(e){}}
+      let sealed=false;if(cPin&&S.set.pinV&&(c||p)){try{await sealCard(t,cPin,c,p);sealed=true}catch(e){}}
+      if(!sealed){t.code=c;t.pin=p;delete t.enc}delete reveal[t.id]}
+    if(cardRate(t))S.set.rate=r2(cardRate(t));save();cardSheet(t.id)}}
 
 function cardHist(k){const h=[];S.w.exp.forEach(e=>{if(e.src==='k:'+k.id)h.push({d:e.date,t:'x',usd:num(e.usd),n:(e.kind==='w'?'مصروف خدمة · ':'مصروف · ')+(e.note||e.cat)})});S.ships.forEach(x=>{if(x.src==='k:'+k.id)h.push({d:x.date,t:'x',usd:num(x.usd),n:'شحنة '+num(x.kg)+' كغ'})});cardUses(k).forEach(y=>h.push({d:y.o.date,t:'o',usd:num(y.p.usd),o:y.o,i:y.i}));(k.uses||[]).forEach((x,i)=>h.push({d:x.d,t:x.after!=null?'a':'u',usd:num(x.usd),after:x.after,n:x.n,i}));return h.sort((a,b)=>(b.d||'').localeCompare(a.d||''))}
 function cardSheet(id){const k=card(id);if(!k)return close();const left=cardLeft(k),sh=reveal[id],H=cardHist(k);
@@ -674,8 +712,9 @@ function cardSheet(id){const k=card(id);if(!k)return close();const left=cardLeft
   <div class="box"><h4>الحركة</h4>${H.length?H.map(x=>x.t==='o'?`<button class="row" data-a="openO" data-id="${esc(x.o.id)}"><span class="grow"><b>−${fU(x.usd)}</b><small>طلبية · ${esc([...new Set((x.o.lines||[]).map(lName))].join('، ')||'')} · ${dLabel(x.o.date)}</small></span></button>`:
     x.t==='x'?`<div class="row"><span class="grow"><b>−${fU(x.usd)}</b><small>${esc(x.n)} · ${dLabel(x.d)}</small></span></div>`:`<div class="row"><span class="grow"><b>${x.t==='a'?'= الرصيد صار '+fU(num(x.after)):'−'+fU(x.usd)}</b><small>${dLabel(x.d)}${x.n?' · '+esc(x.n):''}${x.t==='a'?' · صرفت '+fU(x.usd):''}</small></span><button class="x" data-a="delKU" data-id="${esc(id)}" data-i="${x.i}" aria-label="امسح">✕</button></div>`).join(''):'<p class="note">مازالت ما تستعملتش.</p>'}</div>
   <details class="box"><summary style="cursor:pointer;font-weight:700">🔒 الرقم والباسورد</summary>
-  ${k.code||k.pin?`<div class="btns"><button class="btn s sm" data-a="rev" data-id="${esc(id)}">${sh?'خبّي':'ورّي'}</button></div><label>الرقم / ID</label><div class="secret">${sh?esc(k.code||'—'):'•••• '+esc(String(k.code||'').slice(-4))}</div><label>الباسورد</label><div class="secret">${sh?esc(k.pin||'—'):'••••'}</div>
-  <div class="btns"><button class="btn s sm" data-a="cp" data-id="${esc(id)}" data-v="code">انسخ الرقم</button><button class="btn s sm" data-a="cp" data-id="${esc(id)}" data-v="pin">انسخ الباسورد</button>${k.code||k.pin?`<button class="btn s sm" data-a="wipeK" data-id="${esc(id)}">امسح الكود</button>`:''}</div><p class="note" id="cmsg"></p>`:'<p class="note">ما فيش كود محفوظ.</p>'}</details>
+  ${hasCode(k)?`<p class="note" style="${k.enc?'':'color:var(--warn)'}">${k.enc?'🔐 متشفر بالرقم السري':hasPin()?'⚠ مازال بدون تشفير.':'⚠ محفوظ بدون تشفير. فعّل الرقم السري من الإعدادات ← قفل فلوسي باش يتشفر.'}</p>${!k.enc&&hasPin()?`<div class="btns"><button class="btn s sm" data-a="seal" data-id="${esc(id)}">🔒 شفّره توا</button></div>`:''}
+  <div class="btns"><button class="btn s sm" data-a="rev" data-id="${esc(id)}">${sh?'خبّي':'ورّي'}</button></div><label>الرقم / ID</label><div class="secret">${sh?esc(sh.c||'—'):'••••••••'}</div><label>الباسورد</label><div class="secret">${sh?esc(sh.p||'—'):'••••'}</div>
+  <div class="btns"><button class="btn s sm" data-a="cp" data-id="${esc(id)}" data-v="code">انسخ الرقم</button><button class="btn s sm" data-a="cp" data-id="${esc(id)}" data-v="pin">انسخ الباسورد</button><button class="btn s sm" data-a="wipeK" data-id="${esc(id)}">امسح الكود</button></div><p class="note" id="cmsg"></p>`:'<p class="note">ما فيش كود محفوظ.</p>'}</details>
   <div class="btns"><button class="btn s" data-a="editK" data-id="${esc(id)}">تعديل</button><button class="btn r" data-a="delK" data-id="${esc(id)}">امسح البطاقة</button><button class="btn s" data-a="close">سكّر</button></div>`,()=>cardSheet(id));
   onSave=fd=>{const val=num(fd.get('usd')),n=(fd.get('n')||'').trim(),oid=fd.get('o'),d=today(),m=fd.get('m')||'use';
     if(m==='left'){const v=r2(cardLeft(k)-val);if(Math.abs(v)<0.005)return;k.uses=k.uses||[];k.uses.push({usd:v,d,n,after:val});save();return cardSheet(id)}
@@ -690,8 +729,8 @@ function settingsSheet(){open(`<h3>الإعدادات</h3><form id="f">
   <div class="inl3"><div><label for="a6">سعر السوق اليوم</label><input id="a6" name="mkt" inputmode="decimal" value="${esc(S.set.mkt)}"></div><div><label for="a7">مهلة الدفع بعد الوصول (يوم)</label><input id="a7" name="grace" inputmode="numeric" value="${esc(S.set.grace)}"></div><div><label for="a8">زيادة الدفع بالليبي للشحن</label><input id="a8" name="shipFx" inputmode="decimal" value="${esc(S.set.shipFx)}"></div></div>
   <div class="btns"><button class="btn">حفظ</button></div></form>
   <div class="btns"><button type="button" class="btn s" data-a="wt">جدول الأوزان</button></div>
-  <div class="btns"><button type="button" class="btn s" data-a="pin">🔒 ${S.set.pinH?'قفل فلوسي (مفعّل)':'قفل فلوسي برقم سري'}</button></div>
-  <div class="box"><h4>نسخة احتياطية</h4><p class="note">نزّل نسخة أو انسخها وابعتها لروحك على الجيميل. فيها أكواد البطاقات، فخليها عندك بس.</p>
+  <div class="btns"><button type="button" class="btn s" data-a="pin">🔒 ${hasPin()?'قفل فلوسي (مفعّل)':'قفل فلوسي برقم سري'}</button></div>
+  <div class="box"><h4>نسخة احتياطية</h4><p class="note">نزّل نسخة أو انسخها وابعتها لروحك على الجيميل. ${S.cards.some(plainCode)?'⚠ فيها أكواد بطاقات مكشوفة: فعّل الرقم السري باش تتشفر.':'أكواد البطاقات فيها متشفرة بالرقم السري.'}</p>
   <div class="btns"><button class="btn" data-a="share">📤 ابعت نسخة (جيميل…)</button><button class="btn s" data-a="dl">نزّل ملف</button><button class="btn s" data-a="copy">انسخ</button></div><p class="note">آخر نسخة: ${S.set.lastBackup?dLabel(new Date(S.set.lastBackup).toISOString().slice(0,10)):'ما درتش نسخة لين توا'}</p>
   <label for="rf">ترجيع من ملف</label><input id="rf" type="file" accept=".json,application/json,text/plain"><label for="rt">أو الصقها هنا</label><textarea id="rt" rows="3"></textarea>
   <div class="btns"><button class="btn" data-a="merge">➕ زيدها على اللي عندي</button><button class="btn s" data-a="restore">بدّل الكل بيها</button></div><p class="note">"زيدها": الحاجات اللي زدتها توا تقعد، والقديمة تتزاد عليها. "بدّل": يمسح اللي عندك ويحط النسخة بلاصته.</p><p class="note" id="bmsg"></p></div>
@@ -731,7 +770,7 @@ function findL(el){const o=S.orders.find(x=>x.id===el.dataset.id);return {o,l:o&
 function copy(t,msgEl,ok){navigator.clipboard.writeText(t).then(()=>{if(msgEl)msgEl.textContent=ok}).catch(()=>{if(msgEl)msgEl.textContent='ما قدرش ينسخ، انسخها بيدك.'})}
 function act(a,id,el){if(EYE_GATE.has(a)&&document.body.classList.contains('hidenum')){eyeOpen(()=>act(a,id,el));return}if(a.slice(0,3)==='cl_'){cloudAct(a);return}
   if(a==='tab'){if(id!==tab)navPush();tab=id;q='';sf='all';wf='all';render();scrollTo(0,0)}
-  else if(a==='md'&&id==='usd'&&S.set.pinH&&!unlocked){needUnlock(()=>act('md','usd',el))}
+  else if(a==='md'&&id==='usd'&&hasPin()&&!unlocked){needUnlock(()=>act('md','usd',el))}
   else if(a==='md'){if(id!==md)navPush();md=id;try{localStorage.setItem('shoghli-md',id)}catch(e){}tab=md==='wal'?'whome':md==='usd'?'cards':'home';q='';render();scrollTo(0,0)}
   else if(a==='wf'){wf=id;render()}
   else if(a==='wmon'){let [y,m]=wym.split('-').map(Number);m+=+id;if(m<1){m=12;y--}if(m>12){m=1;y++}wym=y+'-'+p2(m);render()}
@@ -788,25 +827,26 @@ function act(a,id,el){if(EYE_GATE.has(a)&&document.body.classList.contains('hide
   else if(a==='cpWt'){copy('جدول الأوزان التقريبية للشحن (سعر الكيلو $'+num(S.set.kg)+')\n'+WT().map(w=>w.n+': '+w.k+' كغ ≈ $'+r2(w.k*num(S.set.kg))).join('\n'),$('wmsg'),'تنسخ ✓')}
   else if(a==='delC'){snapshot('تمسح الزبون');S.cust=S.cust.filter(x=>x.id!==id);close();save()}
   else if(a==='openK')cardSheet(id);
-  else if(a==='editK')cardForm(card(id));
-  else if(a==='rev'){needUnlock(()=>{reveal[id]=!reveal[id];cardSheet(id)})}
+  else if(a==='editK')needKey(()=>cardForm(card(id)));
+  else if(a==='rev'){if(reveal[id]){delete reveal[id];cardSheet(id)}else needKey(async()=>{const k=card(id);if(!k)return;try{reveal[id]=await openCard(k)}catch(e){toastMsg('⚠ الكود هذا متشفر برقم سري ثاني')}cardSheet(id)})}
+  else if(a==='seal'){needKey(async()=>{const n=await sealAll();if(n)save();cardSheet(id);toastMsg(n?'تشفرت '+n+' بطاقة 🔒':'ما فيش أكواد تحتاج تشفير')})}
   else if(a==='eye'){let st=false;try{st=localStorage.getItem('shoghli-eye')==='1'}catch(e){}
     if(st)eyeOpen(()=>{});else eyeSet('1')}
   else if(a==='pin')pinSheet();
   else if(a==='bioTry'){bioCheck().then(()=>{unlocked=true;close();const f=afterUnlock;afterUnlock=null;if(f)f()}).catch(()=>{$('pmsg').textContent='البصمة ما نجحتش، اكتب الرقم'})}
   else if(a==='bioOn'){bioAvail().then(ok=>{if(!ok){$('bmsg2').textContent='هاتفك ما يدعمش البصمة هنا.';return}bioSetup().then(()=>{toastMsg('البصمة تفعّلت 🖐');pinSheet()}).catch(e=>{$('bmsg2').textContent='ما تفعّلتش: '+(e.message||'')})})}
   else if(a==='bioOff'){S.set.bioId='';save();pinSheet()}
-  else if(a==='pinOff'){S.set.bioId='';S.set.pinH='';unlocked=false;close();save();toastMsg('القفل تشال')}
-  else if(a==='cp'&&S.set.pinH&&!unlocked){needUnlock(()=>act('cp',id,el))}
-  else if(a==='cp'){const k=card(id);if(k)copy(String(k[el.dataset.v]||''),$('cmsg'),'تنسخ ✓')}
+  else if(a==='pinOff'){if(!confirm('تشيل القفل؟ أكواد البطاقات ترجع محفوظة بدون تشفير.'))return;(async()=>{const L=[];for(const k of S.cards){if(k.enc){try{L.push([k,await openCard(k)])}catch(e){toastMsg('⚠ فيه بطاقة ما تفتحتش بالرقم هذا، فالقفل ما تشالش');return}}}
+    L.forEach(([k,o])=>{k.code=o.c;k.pin=o.p;delete k.enc});S.set.bioId='';S.set.pinH='';S.set.pinV='';cPin='';ckeys.clear();reveal={};unlocked=false;close();save();toastMsg('القفل تشال')})()}
+  else if(a==='cp'){const f=el.dataset.v==='pin'?'p':'c';if(reveal[id]){copy(reveal[id][f]||'',$('cmsg'),'تنسخ ✓')}else needKey(async()=>{const k=card(id);if(!k)return;try{reveal[id]=await openCard(k)}catch(e){toastMsg('⚠ الكود هذا متشفر برقم سري ثاني');return}cardSheet(id);copy(reveal[id][f]||'',$('cmsg'),'تنسخ ✓')})}
   else if(a==='openAcc')accSheet(id);
   else if(a==='editAcc')accForm(accOf(id));
   else if(a==='newAcc')accForm();
-  else if(a==='newCard')cardForm();
+  else if(a==='newCard')needKey(()=>cardForm());
   else if(a==='delAcc'){snapshot('تمسح الحساب');S.acc=ACC().filter(x=>x.id!==id);close();save()}
   else if(a==='delAccTx'){const g=accOf(id);if(g){snapshot('تمسحت الحركة');g.tx.splice(+el.dataset.i,1);save();accSheet(id)}}
   else if(a==='delKU'){const k=card(id);if(k){snapshot('تمسح الخصم');k.uses.splice(+el.dataset.i,1);save();cardSheet(id)}}
-  else if(a==='wipeK'){const k=card(id);if(k){snapshot('تمسح الكود');k.code='';k.pin='';save();cardSheet(id)}}
+  else if(a==='wipeK'){const k=card(id);if(k){snapshot('تمسح الكود');k.code='';k.pin='';delete k.enc;delete reveal[id];save();cardSheet(id)}}
   else if(a==='delK'){snapshot('تمسحت البطاقة');S.cards=S.cards.filter(x=>x.id!==id);close();save()}
   else if(a==='settings')settingsSheet();
   else if(a==='undo'){if(undoSnap){load(JSON.parse(undoSnap));undoSnap=null;$('toast').classList.remove('on');close();save()}}
@@ -876,7 +916,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)
 document.addEventListener('submit',e=>{e.preventDefault();blurIn();if(e.target.id==='rf2'){const v=num(new FormData(e.target).get('m'));if(v>0){S.set.mkt=v;save()}return}if(onSave){const fd=new FormData(e.target);if(e.submitter&&e.submitter.name)fd.set(e.submitter.name,e.submitter.value);onSave(fd)}});
 $('ov').addEventListener('click',e=>{if(e.target.id==='ov')close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
-if(md==='usd'&&S.set.pinH)md='work';
+if(md==='usd'&&hasPin())md='work';
 applyEye();render();
 }
 </script>
